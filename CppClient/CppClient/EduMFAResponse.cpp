@@ -25,7 +25,7 @@ bool EduMFAResponse::IsPushAvailable()
 {
 	for (auto& challenge : challenges)
 	{
-		if (challenge.type == "push" || challenge.type == "smartphone")
+		if (challenge.type == "push" || challenge.type == "smartphone" || challenge.type == "edupush")
 		{
 			return true;
 		}
