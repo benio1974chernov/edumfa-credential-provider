@@ -129,6 +129,7 @@ public:
 
 	bool hideFullName = false;
 	bool hideDomainName = false;
+	std::wstring displayName = L""; // original UPN shown on the tile
 
 	bool showDomainHint = false;
 	bool prefillUsername = false;
