@@ -156,6 +156,7 @@ HRESULT CCredential::Initialize(
 	// Check if the username is in UPN format. In that case we do not need the domain name.
 	// Otherwise, use the user and domain name from the provider.
 	wstring tmpUser, tmpDomain;
+	_config->displayName = L"";
 	Utilities::SplitUserAndDomain(wstrUsername, tmpUser, tmpDomain);
 
 	// privacyIDEA CP #242 / PR #253: RDP/NLA serialization with a UPN that uses an alternative
@@ -173,6 +174,7 @@ HRESULT CCredential::Initialize(
 				EDUMFADebug(L"UPN from provider resolved to " + resolved + L", keeping directory domain");
 				tmpUser = rUser;
 				tmpDomain = rDomain;
+				_config->displayName = wstrUsername;
 			}
 		}
 	}
@@ -840,6 +842,7 @@ HRESULT CCredential::SetMode(Mode mode)
 			}
 		}
 	}
+	if (!_config->hideFullName && !_config->displayName.empty()) largeText = _config->displayName;
 	if (largeText.empty()) largeText = EDUMFATranslate(TEXT_LOGIN_TEXT); // Default
 
 	_pCredProvCredentialEvents->SetFieldString(this, FID_LARGE_TEXT, largeText.c_str());
