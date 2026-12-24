@@ -457,3 +457,14 @@ bool JsonParser::ParsePollTransaction(std::string input)
 
 	return false;
 }
+
+bool JsonParser::IsPollTransactionDeclined(std::string input)
+{
+	auto jRoot = ParseJson(input);
+	if (jRoot == nullptr) return false;
+	if (jRoot.contains("detail") && jRoot["detail"].is_object())
+	{
+		return GetStringOrEmpty(jRoot["detail"], "challenge_status") == "declined";
+	}
+	return false;
+}

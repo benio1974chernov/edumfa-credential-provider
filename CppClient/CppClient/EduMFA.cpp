@@ -80,6 +80,7 @@ try
 {
 	EDUMFADebug("Starting poll thread...");
 	bool success = false;
+	bool declined = false;
 	this_thread::sleep_for(chrono::milliseconds(300));
 	int maxIterations = POLL_THREAD_TIMEOUT_SECONDS * 1000 / POLL_THREAD_SLEEP_MILLISECONDS;
 	while (_runPoll.load() && maxIterations)
@@ -87,6 +88,13 @@ try
 		if (PollTransaction(transactionId))
 		{
 			success = true;
+			_runPoll.store(false);
+			break;
+		}
+		if (_lastPollDeclined.load())
+		{
+			EDUMFADebug("Push was declined on the smartphone");
+			declined = true;
 			_runPoll.store(false);
 			break;
 		}
@@ -104,6 +112,12 @@ try
 		{
 			EDUMFADebug("/validate/check failed with " + to_string(hr));
 		}
+		callback(pir);
+	}
+	else if (declined)
+	{
+		pushDeclined.store(true);
+		EduMFAResponse pir;
 		callback(pir);
 	}
 }
@@ -309,6 +323,8 @@ void EduMFA::PollTransactionAsync(
 	std::function<void(const EduMFAResponse&)> callback)
 {
 	StopPoll();
+	pushDeclined.store(false);
+	_lastPollDeclined.store(false);
 	_runPoll.store(true);
 	_workerThread = std::thread(&EduMFA::PollThread, this, username, domain, upn, transactionId, callback);
 }
@@ -322,5 +338,6 @@ bool EduMFA::PollTransaction(std::string transactionId)
 	string response =
 		SendRequestWithFallback(EDUMFA_ENDPOINT_POLLTRANSACTION, parameters, map<string, string>(), RequestMethod::GET);
 	EDUMFADebug("Polltransaction response: " + response);
+	_lastPollDeclined.store(_parser.IsPollTransactionDeclined(response));
 	return _parser.ParsePollTransaction(response);
 }

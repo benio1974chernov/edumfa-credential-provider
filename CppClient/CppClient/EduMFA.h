@@ -115,6 +115,9 @@ public:
 	//
 	bool PollTransaction(std::string transactionId);
 
+	// Set by the poll thread when the push was declined on the smartphone
+	std::atomic<bool> pushDeclined = false;
+
 	OfflineHandler offlineHandler;
 
 private:
@@ -148,6 +151,7 @@ private:
 	EduMFAConfig _config;
 
 	std::atomic<bool> _runPoll = false;
+	std::atomic<bool> _lastPollDeclined = false;
 	JsonParser _parser;
 	std::thread _workerThread;
 };

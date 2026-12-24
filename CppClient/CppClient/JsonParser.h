@@ -61,6 +61,9 @@ public:
 
 	bool ParsePollTransaction(std::string input);
 
+	// True if /validate/polltransaction reports detail.challenge_status == declined
+	bool IsPollTransactionDeclined(std::string input);
+
 	HRESULT ParseRefillResponse(const std::string& in, const std::string& username, OfflineData& data);
 
 	// Return the input json with indentation of 4. If the input is not a valid json it is returned as is.
