@@ -29,6 +29,9 @@
 #include <string>
 #include <thread>
 #include <future>
+#include <chrono>
+#include <memory>
+#include <vector>
 #include <sstream>
 #include <algorithm>
 
@@ -1697,6 +1700,23 @@ HRESULT CCredential::FIDOAuthentication(IQueryContinueWithStatus* pqcws)
 	return S_OK;
 }
 
+// TranslateNameW runs on a worker thread so that a slow or hanging directory lookup
+// cannot block LogonUI. Returns the resolved name and the Win32 error (0 on success).
+static std::pair<std::wstring, DWORD> TranslateUpnWorker(const std::wstring& upn)
+{
+	DWORD size = 0;
+	BOOLEAN status = TranslateNameW(upn.c_str(), NameUserPrincipal, NameSamCompatible, NULL, &size);
+	if (!status && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+	{
+		return { L"", GetLastError() };
+	}
+	if (size == 0) return { L"", ERROR_NOT_FOUND };
+	std::vector<wchar_t> buffer(size + 1, 0);
+	status = TranslateNameW(upn.c_str(), NameUserPrincipal, NameSamCompatible, buffer.data(), &size);
+	if (!status) return { L"", GetLastError() };
+	return { std::wstring(buffer.data()), 0 };
+}
+
 std::wstring CCredential::ResolveUpnToNetBios(const std::wstring& upn)
 {
 	// If no '@', it's not a UPN, return as-is.
@@ -1705,36 +1725,41 @@ std::wstring CCredential::ResolveUpnToNetBios(const std::wstring& upn)
 		return upn;
 	}
 
-	// Get the required buffer size
-	// NameUserPrincipal = UPN (user@dns.com)
-	// NameSamCompatible = NetBIOS (DOMAIN\User)
-	DWORD size = 0;
-	BOOLEAN status = TranslateNameW(upn.c_str(), NameUserPrincipal, NameSamCompatible, NULL, &size);
-
-	// ERROR_INSUFFICIENT_BUFFER is expected because we passed NULL to get the size
-	if (!status && GetLastError() != ERROR_INSUFFICIENT_BUFFER)
+	// Safe IT: run with a timeout. On timeout the UPN is used unchanged.
+	const DWORD timeoutMs = 5000;
+	auto promise = std::make_shared<std::promise<std::pair<std::wstring, DWORD>>>();
+	auto future = promise->get_future();
+	std::wstring upnCopy = upn;
+	EDUMFADebug(L"Resolving UPN '" + upn + L"' (timeout 5 s)");
+	try
 	{
-		EDUMFADebug("TranslateNameW failed to resolve UPN. Error: " + std::to_string(GetLastError()));
-		return upn; // Fallback: return original string on failure (e.g. offline)
+		std::thread([promise, upnCopy]()
+		{
+			try { promise->set_value(TranslateUpnWorker(upnCopy)); }
+			catch (...) {}
+		}).detach();
 	}
-
-	if (size == 0) return upn;
-
-	// Allocate buffer (size includes null terminator in some versions, but vector handles it safely) and translate name
-	std::vector<wchar_t> buffer(size);
-	status = TranslateNameW(upn.c_str(), NameUserPrincipal, NameSamCompatible, buffer.data(), &size);
-
-	if (!status)
+	catch (...)
 	{
-		EDUMFADebug("TranslateNameW execution failed. Error: " + std::to_string(GetLastError()));
+		EDUMFADebug("Could not start resolve thread, using UPN as is");
 		return upn;
 	}
 
-	// Convert to wstring (buffer data is null-terminated by API)
-	std::wstring result(buffer.data());
-	EDUMFADebug(L"Resolved UPN '" + upn + L"' to '" + result + L"'");
+	if (future.wait_for(std::chrono::milliseconds(timeoutMs)) != std::future_status::ready)
+	{
+		EDUMFADebug(L"TranslateNameW timed out after 5 s, using UPN '" + upn + L"' as is");
+		return upn;
+	}
 
-	return result;
+	auto res = future.get();
+	if (res.second != 0 || res.first.empty())
+	{
+		EDUMFADebug("TranslateNameW failed to resolve UPN. Error: " + std::to_string(res.second));
+		return upn; // Fallback: return original string on failure (e.g. offline)
+	}
+
+	EDUMFADebug(L"Resolved UPN '" + upn + L"' to '" + res.first + L"'");
+	return res.first;
 }
 
 HRESULT CCredential::EvaluateResponse(EduMFAResponse& response)
