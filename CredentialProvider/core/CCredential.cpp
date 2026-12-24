@@ -929,6 +929,7 @@ HRESULT CCredential::FullReset()
 	StopPoll();
 	ResetAuthSession();
 	_config->pushAuthenticationSuccess = false;
+	_config->pushDeclined = false;
 	_eduMFASuccess = false;
 	_lastStatus = S_OK;
 
@@ -1194,8 +1195,17 @@ HRESULT CCredential::GetSerializationInternal(
 	// Normal authentication: Username, Password, eduMFA
 	else
 	{
+		// Push declined on the smartphone
+		if (_config->pushDeclined)
+		{
+			_config->pushDeclined = false;
+			ShowErrorMessage(L"Login declined.");
+			_config->clearFields = false;
+			ResetMode(true);
+			*pcpgsr = CPGSR_NO_CREDENTIAL_NOT_FINISHED;
+		}
 		// eduMFA
-		if (_eduMFASuccess == false && _config->pushAuthenticationSuccess == false)
+		else if (_eduMFASuccess == false && _config->pushAuthenticationSuccess == false)
 		{
 			auto& lastResponse = _config->lastResponse;
 			// Continue with fido in the following cases:
@@ -1436,6 +1446,14 @@ void CCredential::PushAuthenticationCallback(const EduMFAResponse& response)
 		_config->pushAuthenticationSuccess = true;
 		_config->doAutoLogon = true;
 		// When autologon is triggered, connect is called instantly, therefore bypass eduMFA on next run
+		_config->bypassEduMFA = true;
+		_config->provider.pCredentialProviderEvents->CredentialsChanged(_config->provider.upAdviseContext);
+	}
+	else if (_eduMFA.pushDeclined.load())
+	{
+		EDUMFADebug("Push declined, returning to first step");
+		_config->pushDeclined = true;
+		_config->doAutoLogon = true;
 		_config->bypassEduMFA = true;
 		_config->provider.pCredentialProviderEvents->CredentialsChanged(_config->provider.upAdviseContext);
 	}
