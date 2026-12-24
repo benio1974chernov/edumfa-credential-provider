@@ -144,6 +144,8 @@ public:
 
 	bool pushAuthenticationSuccess = false;
 
+	bool pushDeclined = false;
+
 	bool isRemoteSession = false;
 
 	bool doAutoLogon = false;
